@@ -3,10 +3,10 @@ name: ManagedShell
 on:
   push:
     branches: [ master ]
-    #paths-ignore: [ '.github/**' ]
+    paths-ignore: [ '.github/**' ]
   pull_request:
     branches: [ master ]
-    #paths-ignore: [ '.github/**' ]
+    paths-ignore: [ '.github/**' ]
 
 jobs:
 
