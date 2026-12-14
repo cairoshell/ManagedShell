@@ -3,7 +3,6 @@ using ManagedShell.Common.Logging;
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Windows.Threading;
 using static ManagedShell.Interop.NativeMethods;
 
 namespace ManagedShell.WindowsTray
@@ -24,12 +23,8 @@ namespace ManagedShell.WindowsTray
         private IntPtr HwndFwd;
         private IntPtr hInstance = Marshal.GetHINSTANCE(typeof(TrayService).Module);
 
-        private readonly DispatcherTimer trayMonitor = new DispatcherTimer(DispatcherPriority.Background);
-
-        public TrayService()
-        {
-            SetupTrayMonitor();
-        }
+        private IntPtr trayEventHook;
+        private WinEventProc trayEventProc;
 
         #region Set callbacks
         internal void SetSystrayCallback(SystrayDelegate theDelegate)
@@ -82,7 +77,7 @@ namespace ManagedShell.WindowsTray
             // if we go beneath another tray, it will receive messages
             if (HwndTray != IntPtr.Zero)
             {
-                trayMonitor.Stop();
+                StopTrayMonitor();
                 SetWindowPos(HwndTray, (IntPtr)WindowZOrder.HWND_BOTTOM, 0, 0, 0, 0,
                     (int)SetWindowPosFlags.SWP_NOMOVE | (int)SetWindowPosFlags.SWP_NOACTIVATE |
                     (int)SetWindowPosFlags.SWP_NOSIZE);
@@ -96,7 +91,7 @@ namespace ManagedShell.WindowsTray
             {
                 SetWindowsTrayBottommost();
                 MakeTrayTopmost();
-                trayMonitor.Start();
+                StartTrayMonitor();
             }
         }
 
@@ -144,7 +139,7 @@ namespace ManagedShell.WindowsTray
 
         public void Dispose()
         {
-            trayMonitor.Stop();
+            StopTrayMonitor();
             DestroyWindows();
 
             if (!EnvironmentHelper.IsAppRunningAsShell)
@@ -344,15 +339,37 @@ namespace ManagedShell.WindowsTray
             }
         }
 
-        private void SetupTrayMonitor()
+        private void StartTrayMonitor()
         {
-            trayMonitor.Interval = new TimeSpan(0, 0, 0, 0, 100);
-            trayMonitor.Tick += TrayMonitor_Tick;
+            // NotificationArea.Initialize is public and may run again; keep a single hook
+            if (trayEventHook != IntPtr.Zero) return;
+
+            // Another Shell_TrayWnd gets above ours when it is shown (also after Explorer restarts: its new
+            // taskbar is created hidden and goes on top when shown) or raised. A raise is only reported as a
+            // reorder of the desktop's children, without the window that moved.
+            trayEventProc = TrayEventCallback;
+            trayEventHook = SetWinEventHook(
+                EVENT_OBJECT_SHOW,
+                EVENT_OBJECT_REORDER,
+                IntPtr.Zero,
+                trayEventProc,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
 
-        private void TrayMonitor_Tick(object sender, EventArgs e)
+        private void StopTrayMonitor()
         {
-            if (HwndTray == IntPtr.Zero) return;
+            if (trayEventHook != IntPtr.Zero)
+            {
+                UnhookWinEvent(trayEventHook);
+                trayEventHook = IntPtr.Zero;
+            }
+        }
+
+        private void TrayEventCallback(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            if (eventType == EVENT_OBJECT_REORDER ? hwnd != GetDesktopWindow() : idObject != OBJID_WINDOW) return;
 
             IntPtr taskbarHwnd = FindWindow(TrayWndClass, "");
 

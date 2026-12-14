@@ -2026,9 +2026,12 @@ namespace ManagedShell.Interop
         public static IntPtr HWND_BROADCAST = new IntPtr(0xffff);
         public static int WINEVENT_OUTOFCONTEXT = 0;
         public static int WINEVENT_SKIPOWNPROCESS = 2;
+        public static int EVENT_OBJECT_SHOW = 0x8002;
+        public static int EVENT_OBJECT_REORDER = 0x8004;
         public static int EVENT_OBJECT_CLOAKED = 0x8017;
         public static int EVENT_OBJECT_UNCLOAKED = 0x8018;
         public static int EVENT_OBJECT_LOCATIONCHANGE = 0x800B;
+        public static int OBJID_WINDOW = 0;
 
         public delegate void WinEventProc(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime);
 
@@ -2037,6 +2040,9 @@ namespace ManagedShell.Interop
 
         [DllImport(User32_DllName, SetLastError = true)]
         public static extern int UnhookWinEvent(IntPtr hWinEventHook);
+
+        [DllImport(User32_DllName)]
+        public static extern IntPtr GetDesktopWindow();
 
         /// <summary>
         /// Windows Messages

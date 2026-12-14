@@ -2,7 +2,7 @@
 using ManagedShell.WindowsTray;
 using System;
 using System.Runtime.InteropServices;
-using System.Windows.Threading;
+using System.Text;
 using ManagedShell.Common.Logging;
 using static ManagedShell.Interop.NativeMethods;
 
@@ -13,8 +13,8 @@ namespace ManagedShell.AppBar
         private static ABState? startupTaskbarState;
         internal NotificationArea _notificationArea;
 
-
-        private readonly DispatcherTimer taskbarMonitor = new DispatcherTimer(DispatcherPriority.Background);
+        private IntPtr taskbarShowEventHook;
+        private WinEventProc taskbarShowEventProc;
 
         private bool _hideExplorerTaskbar;
 
@@ -47,8 +47,6 @@ namespace ManagedShell.AppBar
         public ExplorerHelper(NotificationArea notificationArea)
         {
             _notificationArea = notificationArea;
-
-            SetupTaskbarMonitor();
         }
 
         public void SetTaskbarVisibility(int swp)
@@ -132,7 +130,7 @@ namespace ManagedShell.AppBar
             if (HideExplorerTaskbar)
             {
                 DoHideTaskbar();
-                taskbarMonitor.Start();
+                StartTaskbarMonitor();
             }
         }
 
@@ -144,41 +142,50 @@ namespace ManagedShell.AppBar
 
         private void ShowTaskbar()
         {
+            StopTaskbarMonitor();
             SetTaskbarState(startupTaskbarState ?? ABState.Default);
             SetTaskbarVisibility((int)SetWindowPosFlags.SWP_SHOWWINDOW);
-            taskbarMonitor.Stop();
         }
 
-        private void SetupTaskbarMonitor()
+        private void StartTaskbarMonitor()
         {
-            taskbarMonitor.Interval = new TimeSpan(0, 0, 0, 0, 100);
-            taskbarMonitor.Tick += TaskbarMonitor_Tick;
+            // Explorer shows its taskbars again on its own (after it restarts, or when a display is added),
+            // so listen for any window being shown rather than polling. Our own Shell_TrayWnd is skipped.
+            taskbarShowEventProc = TaskbarShowEventCallback;
+            taskbarShowEventHook = SetWinEventHook(
+                EVENT_OBJECT_SHOW,
+                EVENT_OBJECT_SHOW,
+                IntPtr.Zero,
+                taskbarShowEventProc,
+                0,
+                0,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
 
-        private void TaskbarMonitor_Tick(object sender, EventArgs e)
+        private void StopTaskbarMonitor()
         {
-            IntPtr taskbarHwnd = WindowHelper.FindWindowsTray(getNotifyAreaHandle());
-
-            if (IsWindowVisible(taskbarHwnd))
+            if (taskbarShowEventHook != IntPtr.Zero)
             {
-                ShellLogger.Debug("ExplorerHelper: Hiding unwanted Windows taskbar");
-                DoHideTaskbar();
+                UnhookWinEvent(taskbarShowEventHook);
+                taskbarShowEventHook = IntPtr.Zero;
+            }
+        }
+
+        private void TaskbarShowEventCallback(IntPtr hWinEventHook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
+        {
+            if (idObject != OBJID_WINDOW || hwnd == IntPtr.Zero)
+            {
                 return;
             }
 
-            IntPtr secTaskbarHwnd = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Shell_SecondaryTrayWnd", null);
+            StringBuilder cName = new StringBuilder(256);
+            GetClassName(hwnd, cName, cName.Capacity);
+            string className = cName.ToString();
 
-            // if we have 3+ monitors there may be multiple secondary TaskBars
-            while (secTaskbarHwnd != IntPtr.Zero)
+            if (className == WindowHelper.TrayWndClass || className == "Shell_SecondaryTrayWnd")
             {
-                if (IsWindowVisible(secTaskbarHwnd))
-                {
-                    ShellLogger.Debug("ExplorerHelper: Hiding unwanted Windows taskbar");
-                    DoHideTaskbar();
-                    return;
-                }
-
-                secTaskbarHwnd = FindWindowEx(IntPtr.Zero, secTaskbarHwnd, "Shell_SecondaryTrayWnd", null);
+                ShellLogger.Debug("ExplorerHelper: Hiding unwanted Windows taskbar");
+                DoHideTaskbar();
             }
         }
     }
