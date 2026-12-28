@@ -104,7 +104,8 @@ namespace ManagedShell.WindowsTray
 
             if (HwndNotify != IntPtr.Zero)
             {
-                SetWindowPos(HwndNotify, IntPtr.Zero, data.rc.Left, data.rc.Top, data.rc.Width, data.rc.Height, (int)SetWindowPosFlags.SWP_NOACTIVATE | (int)SetWindowPosFlags.SWP_NOZORDER);
+                // a child window is placed relative to its parent, which is already at data.rc
+                SetWindowPos(HwndNotify, IntPtr.Zero, 0, 0, data.rc.Width, data.rc.Height, (int)SetWindowPosFlags.SWP_NOACTIVATE | (int)SetWindowPosFlags.SWP_NOZORDER);
             }
         }
 
