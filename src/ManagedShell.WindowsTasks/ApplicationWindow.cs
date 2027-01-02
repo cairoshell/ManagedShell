@@ -576,9 +576,15 @@ namespace ManagedShell.WindowsTasks
             }
         }
 
-        internal void SetMonitor()
+        internal bool SetMonitor()
         {
-            HMonitor = NativeMethods.MonitorFromWindow(Handle, NativeMethods.MONITOR_DEFAULTTONEAREST);
+            IntPtr hMonitor = NativeMethods.MonitorFromWindow(Handle, NativeMethods.MONITOR_DEFAULTTONEAREST);
+
+            bool monitorChanged = _hMonitor != IntPtr.Zero && _hMonitor != hMonitor;
+
+            HMonitor = hMonitor;
+
+            return monitorChanged;
         }
 
         internal NativeMethods.ShortRect GetButtonRectFromShell()

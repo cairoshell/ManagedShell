@@ -185,11 +185,11 @@ namespace ManagedShell.WindowsTasks
             }, 0);
 
             IntPtr hWndForeground = GetForegroundWindow();
-            if (Windows.Any(i => i.Handle == hWndForeground && i.ShowInTaskbar))
+            ApplicationWindow winForeground = Windows.FirstOrDefault(wnd => wnd.Handle == hWndForeground && wnd.ShowInTaskbar);
+            if (winForeground != null)
             {
-                ApplicationWindow win = Windows.First(wnd => wnd.Handle == hWndForeground);
-                win.State = ApplicationWindow.WindowState.Active;
-                win.SetShowInTaskbar();
+                winForeground.State = ApplicationWindow.WindowState.Active;
+                winForeground.SetShowInTaskbar();
             }
         }
 
@@ -285,17 +285,12 @@ namespace ManagedShell.WindowsTasks
 
         private void removeWindow(IntPtr hWnd)
         {
-            if (Windows.Any(i => i.Handle == hWnd))
+            while (Windows.FirstOrDefault(wnd => wnd.Handle == hWnd) is ApplicationWindow win)
             {
-                do
-                {
-                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == hWnd);
-                    win.Dispose();
-                    Windows.Remove(win);
+                win.Dispose();
+                Windows.Remove(win);
 
-                    ShellLogger.Debug($"TasksService: Removed window {hWnd} ({win.Title})");
-                }
-                while (Windows.Any(i => i.Handle == hWnd));
+                ShellLogger.Debug($"TasksService: Removed window {hWnd} ({win.Title})");
             }
         }
 
@@ -326,33 +321,40 @@ namespace ManagedShell.WindowsTasks
                         switch ((HSHELL)msg.WParam.ToInt32())
                         {
                             case HSHELL.WINDOWCREATED:
-                                if (!Windows.Any(i => i.Handle == msgCopy.LParam))
                                 {
-                                    addWindow(msg.LParam);
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
+
+                                    if (win == null)
+                                    {
+                                        addWindow(msg.LParam);
+                                    }
+                                    else
+                                    {
+                                        win.UpdateProperties();
+                                    }
+                                    break;
                                 }
-                                else
-                                {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
-                                    win.UpdateProperties();
-                                }
-                                break;
 
                             case HSHELL.WINDOWDESTROYED:
                                 removeWindow(msg.LParam);
                                 break;
 
                             case HSHELL.WINDOWREPLACING:
-                                if (Windows.Any(i => i.Handle == msgCopy.LParam))
                                 {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
-                                    win.State = ApplicationWindow.WindowState.Inactive;
-                                    win.SetShowInTaskbar();
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
+
+                                    if (win != null)
+                                    {
+                                        win.State = ApplicationWindow.WindowState.Inactive;
+                                        win.SetShowInTaskbar();
+                                    }
+                                    else
+                                    {
+                                        addWindow(msg.LParam);
+                                    }
+                                    break;
                                 }
-                                else
-                                {
-                                    addWindow(msg.LParam);
-                                }
-                                break;
+
                             case HSHELL.WINDOWREPLACED:
                                 // TODO: If a window gets replaced, we lose app-level state such as overlay icons.
                                 removeWindow(msg.LParam);
@@ -367,11 +369,10 @@ namespace ManagedShell.WindowsTasks
 
                                 if (msg.LParam != IntPtr.Zero)
                                 {
-                                    ApplicationWindow win = null;
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
 
-                                    if (Windows.Any(i => i.Handle == msgCopy.LParam))
+                                    if (win != null)
                                     {
-                                        win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
                                         win.State = ApplicationWindow.WindowState.Active;
                                         win.SetShowInTaskbar();
                                         ShellLogger.Debug($"TasksService: Activated window {win.Handle} ({win.Title})");
@@ -404,22 +405,24 @@ namespace ManagedShell.WindowsTasks
                                 break;
 
                             case HSHELL.FLASH:
-                                if (Windows.Any(i => i.Handle == msgCopy.LParam))
                                 {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
-                                    
-                                    if (win.State != ApplicationWindow.WindowState.Active)
-                                    {
-                                        win.State = ApplicationWindow.WindowState.Flashing;
-                                    }
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
 
-                                    redrawWindow(win);
+                                    if (win != null)
+                                    {
+                                        if (win.State != ApplicationWindow.WindowState.Active)
+                                        {
+                                            win.State = ApplicationWindow.WindowState.Flashing;
+                                        }
+
+                                        redrawWindow(win);
+                                    }
+                                    else
+                                    {
+                                        addWindow(msg.LParam, ApplicationWindow.WindowState.Flashing, true);
+                                    }
+                                    break;
                                 }
-                                else
-                                {
-                                    addWindow(msg.LParam, ApplicationWindow.WindowState.Flashing, true);
-                                }
-                                break;
 
                             case HSHELL.ACTIVATESHELLWINDOW:
                                 ShellLogger.Debug("TasksService: Activate shell window called.");
@@ -430,38 +433,35 @@ namespace ManagedShell.WindowsTasks
                                 break;
 
                             case HSHELL.REDRAW:
-                                if (Windows.Any(i => i.Handle == msgCopy.LParam))
                                 {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
 
-                                    if (win.State == ApplicationWindow.WindowState.Flashing)
+                                    if (win != null)
                                     {
-                                        win.State = ApplicationWindow.WindowState.Inactive;
+                                        if (win.State == ApplicationWindow.WindowState.Flashing)
+                                        {
+                                            win.State = ApplicationWindow.WindowState.Inactive;
+                                        }
+                                        redrawWindow(win);
                                     }
-
-                                    redrawWindow(win);
+                                    else
+                                    {
+                                        addWindow(msg.LParam, ApplicationWindow.WindowState.Inactive, true);
+                                    }
+                                    break;
                                 }
-                                else
-                                {
-                                    addWindow(msg.LParam, ApplicationWindow.WindowState.Inactive, true);
-                                }
-                                break;
 
                             case HSHELL.MONITORCHANGED:
-                                if (Windows.Any(i => i.Handle == msgCopy.LParam))
+                            {
+                                ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
+
+                                if (win != null)
                                 {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == msgCopy.LParam);
                                     win.SetMonitor();
-
-                                    WindowEventArgs args = new WindowEventArgs
-                                    {
-                                        Window = win
-                                    };
-
-                                    MonitorChanged?.Invoke(this, args);
+                                    OnMonitorChanged(win);
                                 }
                                 break;
-
+                            }
                             case HSHELL.FULLSCREENENTER:
                                 {
                                     FullScreenEventArgs args = new FullScreenEventArgs
@@ -489,22 +489,25 @@ namespace ManagedShell.WindowsTasks
                                 }
 
                             case HSHELL.GETMINRECT:
-                                SHELLHOOKINFO minRectInfo = Marshal.PtrToStructure<SHELLHOOKINFO>(msg.LParam);
-                                if (Windows.Any(i => i.Handle == minRectInfo.hwnd))
                                 {
-                                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == minRectInfo.hwnd);
-                                    minRectInfo.rc = win.GetButtonRectFromShell();
+                                    SHELLHOOKINFO minRectInfo = Marshal.PtrToStructure<SHELLHOOKINFO>(msg.LParam);
+                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == minRectInfo.hwnd);
 
-                                    if (minRectInfo.rc.Width <= 0 && minRectInfo.rc.Height <= 0)
+                                    if (win != null)
                                     {
-                                        break;
+                                        minRectInfo.rc = win.GetButtonRectFromShell();
+
+                                        if (minRectInfo.rc.Width <= 0 && minRectInfo.rc.Height <= 0)
+                                        {
+                                            break;
+                                        }
+                                        Marshal.StructureToPtr(minRectInfo, msg.LParam, false);
+                                        msg.Result = (IntPtr)1;
+                                        ShellLogger.Debug($"TasksService: MinRect {minRectInfo.rc.Width}x{minRectInfo.rc.Height} provided for {win.Handle} ({win.Title})");
+                                        return; // return here so the result isnt reset to DefWindowProc
                                     }
-                                    Marshal.StructureToPtr(minRectInfo, msg.LParam, false);
-                                    msg.Result = (IntPtr)1;
-                                    ShellLogger.Debug($"TasksService: MinRect {minRectInfo.rc.Width}x{minRectInfo.rc.Height} provided for {win.Handle} ({win.Title})");
-                                    return; // return here so the result isnt reset to DefWindowProc
+                                    break;
                                 }
-                                break;
 
                             // TaskMan needs to return true if we provide our own task manager to prevent explorers.
                             // case HSHELL.TASKMAN:
@@ -558,10 +561,9 @@ namespace ManagedShell.WindowsTasks
                         // SetProgressValue
                         ShellLogger.Debug("TasksService: ITaskbarList: SetProgressValue HWND:" + msg.WParam + " Progress: " + msg.LParam);
 
-                        win = new ApplicationWindow(this, msg.WParam);
-                        if (Windows.Contains(win))
+                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
+                        if (win != null)
                         {
-                            win = Windows.First(wnd => wnd.Handle == msgCopy.WParam);
                             win.ProgressValue = (int)msg.LParam;
                         }
 
@@ -571,10 +573,9 @@ namespace ManagedShell.WindowsTasks
                         // SetProgressState
                         ShellLogger.Debug("TasksService: ITaskbarList: SetProgressState HWND:" + msg.WParam + " Flags: " + msg.LParam);
 
-                        win = new ApplicationWindow(this, msg.WParam);
-                        if (Windows.Contains(win))
+                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
+                        if (win != null)
                         {
-                            win = Windows.First(wnd => wnd.Handle == msgCopy.WParam);
                             win.ProgressState = (TBPFLAG)msg.LParam;
                         }
 
@@ -624,10 +625,9 @@ namespace ManagedShell.WindowsTasks
                         // SetOverlayIcon - Icon
                         ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Icon HWND:" + msg.WParam);
 
-                        win = new ApplicationWindow(this, msg.WParam);
-                        if (Windows.Contains(win))
+                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
+                        if (win != null)
                         {
-                            win = Windows.First(wnd => wnd.Handle == msgCopy.WParam);
                             win.SetOverlayIcon(msg.LParam);
                         }
 
@@ -647,10 +647,9 @@ namespace ManagedShell.WindowsTasks
                         // SetOverlayIcon - Description
                         ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Description HWND:" + msg.WParam);
 
-                        win = new ApplicationWindow(this, msg.WParam);
-                        if (Windows.Contains(win))
+                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
+                        if (win != null)
                         {
-                            win = Windows.First(wnd => wnd.Handle == msgCopy.WParam);
                             win.SetOverlayIconDescription(msg.LParam);
                         }
 
@@ -670,28 +669,38 @@ namespace ManagedShell.WindowsTasks
             handled = false;
         }
 
+        private void OnMonitorChanged(ApplicationWindow window)
+        {
+            MonitorChanged?.Invoke(this, new WindowEventArgs
+            {
+                Window = window
+            });
+        }
+
         private void MoveEventCallback(IntPtr hWinEventHook, uint eventType, IntPtr hWnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (hWnd != IntPtr.Zero && idObject == 0 && idChild == 0)
+            if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0)
+                return;
+
+            ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == hWnd);
+
+            if (win != null && win.SetMonitor())
             {
-                if (Windows.Any(i => i.Handle == hWnd))
-                {
-                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == hWnd);
-                    win.SetMonitor();
-                }
+                OnMonitorChanged(win);
             }
         }
 
         private void CloakEventCallback(IntPtr hWinEventHook, uint eventType, IntPtr hWnd, int idObject, int idChild, uint dwEventThread, uint dwmsEventTime)
         {
-            if (hWnd != IntPtr.Zero && idObject == 0 && idChild == 0)
+            if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0)
+                return;
+
+            ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == hWnd);
+
+            if (win != null)
             {
-                if (Windows.Any(i => i.Handle == hWnd))
-                {
-                    ApplicationWindow win = Windows.First(wnd => wnd.Handle == hWnd);
-                    ShellLogger.Debug($"TasksService: {(eventType == EVENT_OBJECT_CLOAKED ? "Cloak" : "Uncloak")} event received for {win.Title}");
-                    win.SetShowInTaskbar();
-                }
+                ShellLogger.Debug($"TasksService: {(eventType == EVENT_OBJECT_CLOAKED ? "Cloak" : "Uncloak")} event received for {win.Title}");
+                win.SetShowInTaskbar();
             }
         }
 
