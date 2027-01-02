@@ -58,12 +58,10 @@ namespace ManagedShell.WindowsTasks
 
                 foreach (var window in Windows)
                 {
-                    if (!window.ShowInTaskbar)
+                    if (window.ShowInTaskbar)
                     {
-                        return;
+                        window.UpdateProperties();
                     }
-
-                    window.UpdateProperties();
                 }
             }
         }
@@ -185,8 +183,7 @@ namespace ManagedShell.WindowsTasks
             }, 0);
 
             IntPtr hWndForeground = GetForegroundWindow();
-            ApplicationWindow winForeground = Windows.FirstOrDefault(wnd => wnd.Handle == hWndForeground && wnd.ShowInTaskbar);
-            if (winForeground != null)
+            if (Windows.FirstOrDefault(wnd => wnd.Handle == hWndForeground && wnd.ShowInTaskbar) is ApplicationWindow winForeground)
             {
                 winForeground.State = ApplicationWindow.WindowState.Active;
                 winForeground.SetShowInTaskbar();
@@ -199,8 +196,16 @@ namespace ManagedShell.WindowsTasks
             {
                 ShellLogger.Debug("TasksService: Deregistering hooks");
                 DeregisterShellHookWindow(_HookWin.Handle);
-                if (cloakEventHook != IntPtr.Zero) UnhookWinEvent(cloakEventHook);
-                if (moveEventHook != IntPtr.Zero) UnhookWinEvent(moveEventHook);
+                if (cloakEventHook != IntPtr.Zero)
+                {
+                    UnhookWinEvent(cloakEventHook);
+                    cloakEventHook = IntPtr.Zero;
+                }
+                if (moveEventHook != IntPtr.Zero)
+                {
+                    UnhookWinEvent(moveEventHook);
+                    moveEventHook = IntPtr.Zero;
+                }
                 _HookWin.DestroyHandle();
                 setTaskbarListHwnd(IntPtr.Zero);
                 IsInitialized = false;
@@ -341,9 +346,7 @@ namespace ManagedShell.WindowsTasks
 
                             case HSHELL.WINDOWREPLACING:
                                 {
-                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
-
-                                    if (win != null)
+                                    if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam) is ApplicationWindow win)
                                     {
                                         win.State = ApplicationWindow.WindowState.Inactive;
                                         win.SetShowInTaskbar();
@@ -406,9 +409,7 @@ namespace ManagedShell.WindowsTasks
 
                             case HSHELL.FLASH:
                                 {
-                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
-
-                                    if (win != null)
+                                    if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam) is ApplicationWindow win)
                                     {
                                         if (win.State != ApplicationWindow.WindowState.Active)
                                         {
@@ -434,9 +435,7 @@ namespace ManagedShell.WindowsTasks
 
                             case HSHELL.REDRAW:
                                 {
-                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
-
-                                    if (win != null)
+                                    if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam) is ApplicationWindow win)
                                     {
                                         if (win.State == ApplicationWindow.WindowState.Flashing)
                                         {
@@ -453,9 +452,7 @@ namespace ManagedShell.WindowsTasks
 
                             case HSHELL.MONITORCHANGED:
                             {
-                                ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam);
-
-                                if (win != null)
+                                if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.LParam) is ApplicationWindow win)
                                 {
                                     win.SetMonitor();
                                     OnMonitorChanged(win);
@@ -491,9 +488,8 @@ namespace ManagedShell.WindowsTasks
                             case HSHELL.GETMINRECT:
                                 {
                                     SHELLHOOKINFO minRectInfo = Marshal.PtrToStructure<SHELLHOOKINFO>(msg.LParam);
-                                    ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == minRectInfo.hwnd);
 
-                                    if (win != null)
+                                    if (Windows.FirstOrDefault(wnd => wnd.Handle == minRectInfo.hwnd) is ApplicationWindow win)
                                     {
                                         minRectInfo.rc = win.GetButtonRectFromShell();
 
@@ -534,8 +530,6 @@ namespace ManagedShell.WindowsTasks
             {
                 // Handle ITaskbarList functions, most not implemented yet
 
-                ApplicationWindow win = null;
-
                 switch (msg.Msg)
                 {
                     case (int)WM.USER + 50:
@@ -558,29 +552,31 @@ namespace ManagedShell.WindowsTasks
                         msg.Result = IntPtr.Zero;
                         return;
                     case (int)WM.USER + 64:
-                        // SetProgressValue
-                        ShellLogger.Debug("TasksService: ITaskbarList: SetProgressValue HWND:" + msg.WParam + " Progress: " + msg.LParam);
-
-                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
-                        if (win != null)
                         {
-                            win.ProgressValue = (int)msg.LParam;
-                        }
+                            // SetProgressValue
+                            ShellLogger.Debug("TasksService: ITaskbarList: SetProgressValue HWND:" + msg.WParam + " Progress: " + msg.LParam);
 
-                        msg.Result = IntPtr.Zero;
-                        return;
+                            if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam) is ApplicationWindow win)
+                            {
+                                win.ProgressValue = (int)msg.LParam;
+                            }
+
+                            msg.Result = IntPtr.Zero;
+                            return;
+                        }
                     case (int)WM.USER + 65:
-                        // SetProgressState
-                        ShellLogger.Debug("TasksService: ITaskbarList: SetProgressState HWND:" + msg.WParam + " Flags: " + msg.LParam);
-
-                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
-                        if (win != null)
                         {
-                            win.ProgressState = (TBPFLAG)msg.LParam;
-                        }
+                            // SetProgressState
+                            ShellLogger.Debug("TasksService: ITaskbarList: SetProgressState HWND:" + msg.WParam + " Flags: " + msg.LParam);
 
-                        msg.Result = IntPtr.Zero;
-                        return;
+                            if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam) is ApplicationWindow win)
+                            {
+                                win.ProgressState = (TBPFLAG)msg.LParam;
+                            }
+
+                            msg.Result = IntPtr.Zero;
+                            return;
+                        }
                     case (int)WM.USER + 67:
                         // RegisterTab
                         ShellLogger.Debug("TasksService: ITaskbarList: RegisterTab MDI HWND:" + msg.LParam + " Tab HWND: " + msg.WParam);
@@ -622,17 +618,18 @@ namespace ManagedShell.WindowsTasks
                         msg.Result = IntPtr.Zero;
                         return;
                     case (int)WM.USER + 79:
-                        // SetOverlayIcon - Icon
-                        ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Icon HWND:" + msg.WParam);
-
-                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
-                        if (win != null)
                         {
-                            win.SetOverlayIcon(msg.LParam);
-                        }
+                            // SetOverlayIcon - Icon
+                            ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Icon HWND:" + msg.WParam);
 
-                        msg.Result = IntPtr.Zero;
-                        return;
+                            if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam) is ApplicationWindow win)
+                            {
+                                win.SetOverlayIcon(msg.LParam);
+                            }
+
+                            msg.Result = IntPtr.Zero;
+                            return;
+                        }
                     case (int)WM.USER + 80:
                         // SetThumbnailTooltip
                         ShellLogger.Debug("TasksService: ITaskbarList: SetThumbnailTooltip HWND:" + msg.WParam);
@@ -644,17 +641,18 @@ namespace ManagedShell.WindowsTasks
                         msg.Result = IntPtr.Zero;
                         return;
                     case (int)WM.USER + 85:
-                        // SetOverlayIcon - Description
-                        ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Description HWND:" + msg.WParam);
-
-                        win = Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam);
-                        if (win != null)
                         {
-                            win.SetOverlayIconDescription(msg.LParam);
-                        }
+                            // SetOverlayIcon - Description
+                            ShellLogger.Debug("TasksService: ITaskbarList: SetOverlayIcon - Description HWND:" + msg.WParam);
 
-                        msg.Result = IntPtr.Zero;
-                        return;
+                            if (Windows.FirstOrDefault(wnd => wnd.Handle == msgCopy.WParam) is ApplicationWindow win)
+                            {
+                                win.SetOverlayIconDescription(msg.LParam);
+                            }
+
+                            msg.Result = IntPtr.Zero;
+                            return;
+                        }
                     case (int)WM.USER + 87:
                         // SetTabProperties
                         ShellLogger.Debug("TasksService: ITaskbarList: SetTabProperties HWND:" + msg.WParam);
@@ -682,9 +680,7 @@ namespace ManagedShell.WindowsTasks
             if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0)
                 return;
 
-            ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == hWnd);
-
-            if (win != null && win.SetMonitor())
+            if (Windows.FirstOrDefault(wnd => wnd.Handle == hWnd) is ApplicationWindow win && win.SetMonitor())
             {
                 OnMonitorChanged(win);
             }
@@ -695,9 +691,7 @@ namespace ManagedShell.WindowsTasks
             if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0)
                 return;
 
-            ApplicationWindow win = Windows.FirstOrDefault(wnd => wnd.Handle == hWnd);
-
-            if (win != null)
+            if (Windows.FirstOrDefault(wnd => wnd.Handle == hWnd) is ApplicationWindow win)
             {
                 ShellLogger.Debug($"TasksService: {(eventType == EVENT_OBJECT_CLOAKED ? "Cloak" : "Uncloak")} event received for {win.Title}");
                 win.SetShowInTaskbar();
